@@ -2,9 +2,12 @@
 import time
 import json
 import base64
+import asyncio
 from dotenv import load_dotenv
 from github import Github, Auth
 from google import genai
+from fastapi import FastAPI, Request, BackgroundTasks
+import uvicorn
 
 load_dotenv()
 
@@ -12,16 +15,14 @@ GITHUB_TOKEN = os.getenv('GITHUB_TOKEN')
 GITHUB_REPO = os.getenv('GITHUB_REPO')
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
 
-if not all([GITHUB_TOKEN, GITHUB_REPO, GEMINI_API_KEY]):
-    print('Error: Missing environment variables in .env file.')
-    exit(1)
+app = FastAPI(title="Autonomous Bug Fixing Agent")
 
-gh = Github(auth=Auth.Token(GITHUB_TOKEN))
-repo = gh.get_repo(GITHUB_REPO)
-client = genai.Client(api_key=GEMINI_API_KEY)
+def get_clients():
+    gh = Github(auth=Auth.Token(os.getenv('GITHUB_TOKEN')))
+    client = genai.Client(api_key=os.getenv('GEMINI_API_KEY'))
+    return gh, client
 
-def get_repo_code_context():
-    '''Fetch relevant code files from the repository.'''
+def get_repo_code_context(repo):
     files_context = {}
     try:
         contents = repo.get_contents('')
@@ -30,15 +31,14 @@ def get_repo_code_context():
             if file_content.type == 'dir':
                 contents.extend(repo.get_contents(file_content.path))
             elif file_content.path.endswith(('.py', '.js', '.ts', '.html', '.css', '.json', '.md')):
-                if file_content.size < 50000: # only reasonably sized files
+                if file_content.size < 50000:
                     decoded = base64.b64decode(file_content.content).decode('utf-8', errors='ignore')
                     files_context[file_content.path] = decoded
     except Exception as e:
         print(f'Warning while fetching repo files: {e}')
     return files_context
 
-def analyze_and_fix_bug(issue_title, issue_body, code_files):
-    '''Prompt Gemini to analyze the bug and return fixed file content.'''
+def analyze_and_fix_bug(client, issue_title, issue_body, code_files):
     files_formatted = '\n\n'.join([f'--- File: {path} ---\n{content}' for path, content in code_files.items()])
     
     prompt = f'''You are an expert autonomous software engineer AI Agent.
@@ -77,90 +77,98 @@ Output ONLY the raw JSON object. Do not include markdown code block backticks (l
         text = text[:-3]
     return json.loads(text.strip())
 
-def process_issue(issue):
-    print(f'\n[AGENT] New Issue Found: #{issue.number} - \"{issue.title}\"')
-    print(f'[AGENT] Description: {issue.body}')
+def process_issue_task(repo_name, issue_number, issue_title, issue_body):
+    print(f'\n[WEBHOOK TRIGGERED] Issue #{issue_number} in {repo_name}: {issue_title}')
+    gh, client = get_clients()
+    repo = gh.get_repo(repo_name)
+    issue = repo.get_issue(number=issue_number)
     
-    # Notify on issue that agent is working on it
-    issue.create_comment('🤖 **AI QA Agent Activated!**\n\nMain is issue ko analyze kar raha hoon aur fix prepare kar raha hoon...')
+    # 1. Comment on issue
+    issue.create_comment('🤖 **AI QA Agent Activated!**\n\nMain is issue ko automatically analyze kar raha hoon aur fix prepare kar raha hoon...')
     
-    # 1. Fetch repo code
-    print('[AGENT] Fetching repository code files...')
-    code_files = get_repo_code_context()
+    # 2. Get code
+    code_files = get_repo_code_context(repo)
     
-    # 2. Ask Gemini to solve
-    print('[AGENT] Asking Gemini to analyze and fix the bug...')
-    fix_data = analyze_and_fix_bug(issue.title, issue.body, code_files)
-    
+    # 3. Analyze bug with Gemini
+    fix_data = analyze_and_fix_bug(client, issue_title, issue_body or '', code_files)
     target_file = fix_data['file_path']
     explanation = fix_data['explanation']
     fixed_content = fix_data['fixed_content']
     
-    print(f'[AGENT] Bug fixed in {target_file}!')
-    print(f'[AGENT] Fix explanation: {explanation}')
-    
-    # 3. Create a new branch for the fix
+    # 4. Create branch
     base_branch = repo.get_branch('main')
-    new_branch_name = f'fix-issue-{issue.number}-{int(time.time())}'
+    new_branch_name = f'fix-issue-{issue_number}-{int(time.time())}'
     repo.create_git_ref(ref=f'refs/heads/{new_branch_name}', sha=base_branch.commit.sha)
-    print(f'[AGENT] Created new branch: {new_branch_name}')
     
-    # 4. Commit changes to new branch
+    # 5. Commit fix
     file_obj = repo.get_contents(target_file, ref=new_branch_name)
     repo.update_file(
         path=target_file,
-        message=f'Fix #{issue.number}: {issue.title}',
+        message=f'Fix #{issue_number}: {issue_title}',
         content=fixed_content,
         sha=file_obj.sha,
         branch=new_branch_name
     )
-    print(f'[AGENT] Committed changes to {new_branch_name}')
     
-    # 5. Create Pull Request
+    # 6. Open PR
     pr = repo.create_pull(
-        title=f'Fix: {issue.title} (Issue #{issue.number})',
+        title=f'Fix: {issue_title} (Issue #{issue_number})',
         body=f'''### 🤖 Autonomous AI Agent Fix
 
-This PR was automatically generated to resolve Issue #{issue.number}.
+This PR was automatically generated via Webhook for Issue #{issue_number}.
 
 **Explanation of Fix:**
 {explanation}
 
-Closes #{issue.number}
+Closes #{issue_number}
 ''',
         head=new_branch_name,
         base='main'
     )
-    print(f'[AGENT] Created Pull Request: {pr.html_url}')
     
-    # 6. Comment back on the Issue to inform QA
+    # 7. Inform QA
     comment_msg = f'''✅ **Issue Resolved by AI Agent!**
 
-Hey QA team! 👋 Maine code fix kar diya hai.
+Hey QA team! 👋 Maine code automatically fix kar diya hai.
 * **Explanation:** {explanation}
 * **Pull Request:** [{pr.title}]({pr.html_url})
 
 Please PR aur code check kar lein! 🚀
 '''
     issue.create_comment(comment_msg)
-    print(f'[AGENT] Replied to QA on Issue #{issue.number} successfully!\n')
+    print(f'[WEBHOOK FINISHED] Resolved Issue #{issue_number} -> PR #{pr.number}')
 
-def run_agent_once():
-    print(f'Checking {repo.full_name} for open issues...')
-    open_issues = repo.get_issues(state='open')
+@app.get('/')
+def home():
+    return {'status': 'active', 'message': 'AI QA Bug-Fixing Agent Webhook Server is running!'}
+
+@app.post('/webhook')
+async def handle_github_webhook(request: Request, background_tasks: BackgroundTasks):
+    event = request.headers.get('X-GitHub-Event', '')
+    payload = await request.json()
     
-    found = False
-    for issue in open_issues:
-        # Check if already processed
-        comments = list(issue.get_comments())
-        agent_already_replied = any('AI QA Agent' in c.body for c in comments)
+    # When a new issue is opened
+    if event == 'issues' and payload.get('action') == 'opened':
+        issue_data = payload.get('issue', {})
+        repo_data = payload.get('repository', {})
         
-        if not agent_already_replied and not issue.pull_request:
-            found = True
-            process_issue(issue)
-            
-    if not found:
-        print('No new unprocessed QA issues found right now.')
+        repo_name = repo_data.get('full_name')
+        issue_number = issue_data.get('number')
+        issue_title = issue_data.get('title')
+        issue_body = issue_data.get('body')
+        
+        # Run in background so GitHub webhook gets fast 200 OK
+        background_tasks.add_task(
+            process_issue_task,
+            repo_name,
+            issue_number,
+            issue_title,
+            issue_body
+        )
+        return {'status': 'processing_in_background', 'issue': issue_number}
+        
+    return {'status': 'ignored', 'event': event, 'action': payload.get('action')}
 
 if __name__ == '__main__':
-    run_agent_once()
+    port = int(os.getenv('PORT', 8000))
+    uvicorn.run('agent:app', host='0.0.0.0', port=port)
