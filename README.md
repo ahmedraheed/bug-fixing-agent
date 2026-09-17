@@ -1,6 +1,6 @@
 # Autonomous Bug Fixing AI Agent
 
-An autonomous AI agent that monitors GitHub issues raised by QA, understands the bug using Gemini AI, fixes the code, opens a Pull Request, and replies directly to the QA team.
+An autonomous AI agent that monitors GitHub issues raised by QA, understands the bug using Gemini, fixes the code, opens a Pull Request, and replies directly to the QA team.
 
 ## Files
 - agent.py: Main agent script
