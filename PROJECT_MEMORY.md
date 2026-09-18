@@ -5,7 +5,9 @@
 - **Local Path:** D:\bug-fixing-agent
 - **GitHub Repository (Agent Brain):** https://github.com/ahmedraheed/bug-fixing-agent
 - **Test Repository (Target Codebase):** https://github.com/ahmedraheed/ai-qa-agent-test
-- **Dashboard Web UI:** `http://localhost:8000/dashboard` or `http://localhost:8000/`
+- **Production Cloud URL:** `https://web-production-9d849.up.railway.app`
+- **Dashboard Web UI:** `https://web-production-9d849.up.railway.app/dashboard` (Local: `http://localhost:8000/dashboard`)
+- **Live Cloud Webhook:** `https://web-production-9d849.up.railway.app/webhook`
 
 ## 2. Tech Stack & Architecture
 - **Language & Runtime:** Python 3.14 (FastAPI + Uvicorn)
