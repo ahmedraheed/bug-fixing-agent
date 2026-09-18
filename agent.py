@@ -1,21 +1,31 @@
 import os
 import time
+import uuid
+from typing import Dict, Any, List
 from dotenv import load_dotenv
 from github import Github, Auth
-from fastapi import FastAPI, Request, BackgroundTasks
+from fastapi import FastAPI, Request, BackgroundTasks, HTTPException
+from fastapi.responses import HTMLResponse
 import uvicorn
-from agent_brain import run_autonomous_agent
+
+from agent_brain import run_autonomous_agent, commit_and_create_pr, handle_pr_review_feedback
+from security import verify_github_signature
 
 load_dotenv()
 
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN")
+GITHUB_WEBHOOK_SECRET = os.getenv("GITHUB_WEBHOOK_SECRET", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 app = FastAPI(
     title="Autonomous Bug-Fixing AI Agent",
-    description="Agentic Tool-Calling AI Software Engineer for automated GitHub issue resolution",
-    version="2.0.0"
+    description="Agentic Tool-Calling AI Software Engineer with RAG, Human-in-the-Loop, and Security Guardrails",
+    version="2.1.0"
 )
+
+# In-Memory Mission Control State
+REQUIRE_APPROVAL: bool = False
+TASKS: Dict[str, Dict[str, Any]] = {}
 
 def get_github_client():
     token = os.getenv("GITHUB_TOKEN")
@@ -23,42 +33,50 @@ def get_github_client():
         raise ValueError("GITHUB_TOKEN is missing from environment.")
     return Github(auth=Auth.Token(token))
 
-def process_issue_task(repo_name: str, issue_number: int, issue_title: str, issue_body: str):
+def process_issue_task(task_id: str, repo_name: str, issue_number: int, issue_title: str, issue_body: str):
     print(f"\n=======================================================")
     print(f"[WEBHOOK EVENT] Issue #{issue_number} in '{repo_name}': {issue_title}")
     print(f"=======================================================\n")
     
+    TASKS[task_id]["status"] = "investigating"
+
     try:
         gh = get_github_client()
         repo = gh.get_repo(repo_name)
         issue = repo.get_issue(number=issue_number)
     except Exception as e:
         print(f"[ERROR] Failed to fetch repo or issue from GitHub: {e}")
+        TASKS[task_id]["status"] = "error"
+        TASKS[task_id]["error"] = str(e)
         return
 
     # 1. Post initial activation notice on the issue
     try:
         issue.create_comment(
             "🤖 **Autonomous AI Software Engineer Activated!**\n\n"
-            "Main is repository ka codebase interactively explore kar raha hoon:\n"
+            "Main is repository ka codebase explore kar raha hoon:\n"
+            "- 🧠 Semantic RAG & Vector Code Search\n"
             "- 🔍 Code search & directory inspection\n"
             "- 📖 Reading relevant source files\n"
-            "- 🛠️ Applying targeted fixes\n"
-            "- 🚀 Creating branch & Pull Request\n\n"
+            "- 🛡️ Secret sanitization & security checks\n"
+            "- 🛠️ Applying targeted multi-file fixes\n\n"
             "*Working autonomously in the background...*"
         )
     except Exception as e:
         print(f"[WARNING] Could not post initial comment: {e}")
 
-    # 2. Run the Autonomous Agentic Loop with Tool Calling
+    # 2. Run the Autonomous Agentic Loop
     result = run_autonomous_agent(
         repo=repo,
         issue_number=issue_number,
         issue_title=issue_title,
-        issue_body=issue_body or ""
+        issue_body=issue_body or "",
+        require_approval=REQUIRE_APPROVAL
     )
 
-    # 3. Post resolution or status back to the issue
+    TASKS[task_id].update(result)
+
+    # 3. Handle Results
     if result.get("status") == "success":
         pr_url = result.get("pr_url")
         pr_title = result.get("pr_title")
@@ -71,71 +89,160 @@ def process_issue_task(repo_name: str, issue_number: int, issue_title: str, issu
 
         comment_msg = f"""✅ **Issue Resolved by Autonomous AI Agent!**
 
-Hey QA team! 👋 Maine codebase analyze karke bug solve kar diya hai.
+Hey QA team! 👋 Maine codebase analyze karke bug solve kar diya hai:
 
 * **Summary:** {summary}
 * **Pull Request:** [{pr_title}]({pr_url})
 * **Modified Files:**
 {files_bullets}
-* **Autonomous Tool Calls:** `{steps_count}` steps executed.
+* **Autonomous Steps Executed:** `{steps_count}`
 
-**Technical Details:**
+**Technical Explanation:**
 {details}
 
-Please Pull Request ko review aur merge kar lein! 🚀
+Please Pull Request check aur merge kar lein! 🚀
 """
         try:
             issue.create_comment(comment_msg)
         except Exception as e:
-            print(f"[WARNING] Failed to post final resolution comment: {e}")
+            print(f"[WARNING] Failed to post final comment: {e}")
+
+    elif result.get("status") == "pending_approval":
+        try:
+            issue.create_comment(
+                f"⏸️ **AI Agent Fix Staged for Human Review!**\n\n"
+                f"Maine bug analyze karke fix stage kar diya hai:\n"
+                f"* **Summary:** {result.get('summary')}\n"
+                f"* **Files Modified:** {len(result.get('staged_files', {}))}\n\n"
+                f"Human Reviewer is waqt dashboard par code diff review kar rahe hain. Approval ke foran baad PR create ho jayegi!"
+            )
+        except Exception as e:
+            print(f"[WARNING] Failed to post pending approval comment: {e}")
 
     elif result.get("status") == "no_changes":
-        comment_msg = f"""ℹ️ **AI Agent Investigation Finished**
-
-Agent ne codebase search kiya lekin koi code modification stage nahi hui.
-**Reason:** {result.get('message', 'No code files modified.')}
-
-Aap mazeed context ya specific file path issue description mein provide kar sakte hain.
-"""
+        comment_msg = f"ℹ️ **AI Agent Notice:** Codebase analyze kiya lekin koi code change stage nahi hui: {result.get('message')}"
         try:
             issue.create_comment(comment_msg)
         except Exception as e:
-            print(f"[WARNING] Failed to post no-changes comment: {e}")
-
+            print(f"[WARNING] Failed to post comment: {e}")
     else:
         error_msg = result.get("error", "Unknown error")
-        comment_msg = f"""⚠️ **AI Agent Encountered an Issue**
-
-Agent analysis ke doran error aya:
-`{error_msg}`
-
-Please logs check karein.
-"""
         try:
-            issue.create_comment(comment_msg)
+            issue.create_comment(f"⚠️ **AI Agent Encountered an Issue:**\n`{error_msg}`")
         except Exception as e:
             print(f"[WARNING] Failed to post error comment: {e}")
 
-@app.get("/")
-def home():
-    return {
-        "status": "online",
-        "mode": "Agentic Loop with Tool Calling (v2.0)",
-        "capabilities": [
-            "Interactive code search (search_code)",
-            "Dynamic directory navigation (list_directory)",
-            "Context-aware file reading (read_file)",
-            "Multi-file staging & patching (edit_file)",
-            "Automated Branching & Pull Request (finish_task)"
-        ]
+def process_pr_comment_task(repo_name: str, pr_number: int, comment_body: str, commenter_name: str):
+    print(f"\n[PR REVIEW FEEDBACK] Handling comment on PR #{pr_number} from @{commenter_name} in {repo_name}")
+    try:
+        gh = get_github_client()
+        repo = gh.get_repo(repo_name)
+        handle_pr_review_feedback(
+            repo=repo,
+            pr_number=pr_number,
+            comment_body=comment_body,
+            commenter_name=commenter_name
+        )
+    except Exception as e:
+        print(f"[ERROR] Failed to handle PR review feedback: {e}")
+
+# ==================== WEB & API ROUTES ====================
+
+@app.get("/", response_class=HTMLResponse)
+@app.get("/dashboard", response_class=HTMLResponse)
+def dashboard_view():
+    """Serves the Mission Control & Human-in-the-Loop Web Dashboard."""
+    template_path = os.path.join(os.path.dirname(__file__), "templates", "dashboard.html")
+    if os.path.exists(template_path):
+        with open(template_path, "r", encoding="utf-8") as f:
+            return f.read()
+    return "<h1>Dashboard template not found.</h1>"
+
+@app.get("/api/tasks")
+def get_tasks_api():
+    tasks_list = list(TASKS.values())
+    tasks_list.sort(key=lambda x: x.get("created_at", 0), reverse=True)
+
+    stats = {
+        "total": len(tasks_list),
+        "pending": sum(1 for t in tasks_list if t.get("status") == "pending_approval"),
+        "resolved": sum(1 for t in tasks_list if t.get("status") == "success")
     }
+
+    return {
+        "require_approval": REQUIRE_APPROVAL,
+        "stats": stats,
+        "tasks": tasks_list
+    }
+
+@app.post("/api/settings/mode")
+async def toggle_mode_api(request: Request):
+    global REQUIRE_APPROVAL
+    data = await request.json()
+    REQUIRE_APPROVAL = bool(data.get("require_approval", False))
+    print(f"[SETTING CHANGED] Require Approval mode set to: {REQUIRE_APPROVAL}")
+    return {"require_approval": REQUIRE_APPROVAL}
+
+@app.post("/api/tasks/{task_id}/approve")
+def approve_task_api(task_id: str):
+    task = TASKS.get(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if task.get("status") != "pending_approval":
+        raise HTTPException(status_code=400, detail="Task is not pending approval")
+
+    try:
+        gh = get_github_client()
+        repo = gh.get_repo(task["repo_name"])
+
+        pr_info = commit_and_create_pr(
+            repo=repo,
+            issue_number=task["issue_number"],
+            issue_title=task["issue_title"],
+            staged_files=task["staged_files"],
+            finish_summary=task.get("summary", ""),
+            finish_details=task.get("details", ""),
+            step_history=task.get("step_history", [])
+        )
+
+        task["status"] = "success"
+        task.update(pr_info)
+
+        # Notify on GitHub issue
+        issue = repo.get_issue(number=task["issue_number"])
+        issue.create_comment(
+            f"✅ **Human Review Approved! Pull Request Created!**\n\n"
+            f"* **Pull Request:** [{pr_info['pr_title']}]({pr_info['pr_url']})\n"
+            f"* **Summary:** {task.get('summary')}\n\n"
+            f"PR is ready for merge! 🚀"
+        )
+        return {"status": "success", "pr_url": pr_info["pr_url"]}
+    except Exception as e:
+        task["status"] = "error"
+        task["error"] = str(e)
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/api/tasks/{task_id}/reject")
+def reject_task_api(task_id: str):
+    task = TASKS.get(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    task["status"] = "rejected"
+    return {"status": "rejected"}
 
 @app.post("/webhook")
 async def handle_github_webhook(request: Request, background_tasks: BackgroundTasks):
+    raw_body = await request.body()
+    sig_header = request.headers.get("X-Hub-Signature-256")
+
+    # 1. Security Check: Webhook Signature Verification
+    if not verify_github_signature(raw_body, sig_header, GITHUB_WEBHOOK_SECRET):
+        raise HTTPException(status_code=401, detail="Invalid webhook signature")
+
     event = request.headers.get("X-GitHub-Event", "")
     payload = await request.json()
 
-    # Trigger when a new issue is opened
+    # Event 1: New Issue Opened
     if event == "issues" and payload.get("action") == "opened":
         issue_data = payload.get("issue", {})
         repo_data = payload.get("repository", {})
@@ -145,15 +252,59 @@ async def handle_github_webhook(request: Request, background_tasks: BackgroundTa
         issue_title = issue_data.get("title")
         issue_body = issue_data.get("body")
 
-        # Process in background task so webhook responds immediately with 200 OK
+        task_id = str(uuid.uuid4())[:8]
+        TASKS[task_id] = {
+            "task_id": task_id,
+            "created_at": time.time(),
+            "repo_name": repo_name,
+            "issue_number": issue_number,
+            "issue_title": issue_title,
+            "status": "queued",
+            "summary": "Queued for investigation",
+            "diffs": {}
+        }
+
         background_tasks.add_task(
             process_issue_task,
+            task_id,
             repo_name,
             issue_number,
             issue_title,
             issue_body
         )
-        return {"status": "processing_in_background", "issue": issue_number, "repo": repo_name}
+        return {"status": "queued", "task_id": task_id, "issue": issue_number}
+
+    # Event 2: Multi-turn PR Review Feedback (Comments on PRs)
+    if event in ("issue_comment", "pull_request_review_comment") and payload.get("action") == "created":
+        comment = payload.get("comment", {})
+        sender = payload.get("sender", {})
+        user_type = sender.get("type", "")
+        username = sender.get("login", "")
+
+        # Skip comments from bots to prevent feedback loops
+        if user_type == "Bot" or "[bot]" in username.lower():
+            return {"status": "ignored", "reason": "bot_comment"}
+
+        repo_data = payload.get("repository", {})
+        repo_name = repo_data.get("full_name")
+
+        # Determine PR number
+        pr_number = None
+        if event == "pull_request_review_comment":
+            pr_number = payload.get("pull_request", {}).get("number")
+        elif "pull_request" in payload.get("issue", {}):
+            pr_number = payload.get("issue", {}).get("number")
+
+        if pr_number:
+            comment_body = comment.get("body", "")
+            background_tasks.add_task(
+                process_pr_comment_task,
+                repo_name,
+                pr_number,
+                comment_body,
+                username
+            )
+            return {"status": "processing_feedback", "pr": pr_number}
 
     return {"status": "ignored", "event": event, "action": payload.get("action")}
 

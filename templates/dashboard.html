@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Autonomous AI Bug Fixing Agent - Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #090d16;
+      --card-bg: #111827;
+      --card-border: #1f293d;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --accent-cyan: #06b6d4;
+      --accent-purple: #8b5cf6;
+      --accent-green: #10b981;
+      --accent-yellow: #f59e0b;
+      --accent-red: #ef4444;
+      --code-bg: #0d1117;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Outfit', -apple-system, sans-serif;
+      min-height: 100vh;
+      padding: 24px;
+      line-height: 1.5;
+    }
+
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 24px;
+      border-bottom: 1px solid var(--card-border);
+      margin-bottom: 28px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-purple));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 22px;
+      box-shadow: 0 4px 20px rgba(6, 182, 212, 0.3);
+    }
+
+    .brand h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+
+    .brand p {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .mode-toggle-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      padding: 8px 16px;
+      border-radius: 30px;
+    }
+
+    .mode-label {
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      cursor: pointer;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background-color: var(--card-border);
+      transition: .3s;
+      border-radius: 24px;
+    }
+
+    .slider:before {
+      position: absolute;
+      content: "";
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      bottom: 3px;
+      background-color: white;
+      transition: .3s;
+      border-radius: 50%;
+    }
+
+    input:checked + .slider {
+      background-color: var(--accent-purple);
+    }
+
+    input:checked + .slider:before {
+      transform: translateX(20px);
+    }
+
+    /* Stats Grid */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+
+    .stat-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      padding: 18px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .stat-icon {
+      font-size: 26px;
+      width: 50px;
+      height: 50px;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255, 255, 255, 0.04);
+    }
+
+    .stat-val {
+      font-size: 24px;
+      font-weight: 700;
+      line-height: 1.2;
+    }
+
+    .stat-label {
+      font-size: 12px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    /* Main Section Layout */
+    .section-title {
+      font-size: 17px;
+      font-weight: 600;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tasks-container {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .task-card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 14px;
+      padding: 20px;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+
+    .task-card:hover {
+      border-color: rgba(6, 182, 212, 0.4);
+    }
+
+    .task-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 14px;
+    }
+
+    .task-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .task-badge {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      padding: 4px 10px;
+      border-radius: 20px;
+      letter-spacing: 0.5px;
+    }
+
+    .badge-success { background: rgba(16, 185, 129, 0.15); color: var(--accent-green); border: 1px solid var(--accent-green); }
+    .badge-pending { background: rgba(245, 158, 11, 0.15); color: var(--accent-yellow); border: 1px solid var(--accent-yellow); }
+    .badge-active { background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan); border: 1px solid var(--accent-cyan); }
+    .badge-error { background: rgba(239, 68, 68, 0.15); color: var(--accent-red); border: 1px solid var(--accent-red); }
+
+    .task-meta {
+      font-size: 13px;
+      color: var(--text-muted);
+      margin-bottom: 12px;
+    }
+
+    .diff-box {
+      background: var(--code-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 10px;
+      padding: 14px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      overflow-x: auto;
+      margin-top: 14px;
+      max-height: 300px;
+    }
+
+    .diff-line-add { color: #34d399; background: rgba(52, 211, 153, 0.1); display: block; }
+    .diff-line-del { color: #f87171; background: rgba(248, 113, 113, 0.1); display: block; }
+    .diff-line-info { color: #60a5fa; display: block; }
+
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      margin-top: 16px;
+    }
+
+    .btn {
+      padding: 8px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: 8px;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s ease;
+      font-family: inherit;
+    }
+
+    .btn-approve {
+      background: var(--accent-green);
+      color: #000;
+    }
+    .btn-approve:hover { filter: brightness(1.15); box-shadow: 0 0 12px rgba(16, 185, 129, 0.4); }
+
+    .btn-reject {
+      background: rgba(239, 68, 68, 0.2);
+      color: var(--accent-red);
+      border: 1px solid var(--accent-red);
+    }
+    .btn-reject:hover { background: rgba(239, 68, 68, 0.3); }
+
+    .btn-pr {
+      background: var(--accent-cyan);
+      color: #000;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .btn-pr:hover { filter: brightness(1.15); box-shadow: 0 0 12px rgba(6, 182, 212, 0.4); }
+
+    .steps-drawer {
+      margin-top: 14px;
+      background: rgba(255, 255, 255, 0.02);
+      border-radius: 8px;
+      padding: 10px 14px;
+      font-size: 12px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 48px;
+      color: var(--text-muted);
+      background: var(--card-bg);
+      border: 1px dashed var(--card-border);
+      border-radius: 14px;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand">
+      <div class="brand-icon">🤖</div>
+      <div>
+        <h1>Autonomous AI Bug-Fixing Agent</h1>
+        <p>Mission Control & Human-in-the-Loop Dashboard (v2.1)</p>
+      </div>
+    </div>
+
+    <div class="mode-toggle-card">
+      <span class="mode-label" id="modeLabelText">Auto-PR Mode (Autonomous)</span>
+      <label class="switch">
+        <input type="checkbox" id="modeCheckbox" onchange="toggleApprovalMode(this.checked)">
+        <span class="slider"></span>
+      </label>
+    </div>
+  </header>
+
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-icon">⚡</div>
+      <div>
+        <div class="stat-val" id="statTotal">0</div>
+        <div class="stat-label">Total Processed</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">⏳</div>
+      <div>
+        <div class="stat-val" id="statPending">0</div>
+        <div class="stat-label">Pending Approval</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🚀</div>
+      <div>
+        <div class="stat-val" id="statResolved">0</div>
+        <div class="stat-label">PRs Created</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-icon">🛡️</div>
+      <div>
+        <div class="stat-val" id="statSecurity">Active</div>
+        <div class="stat-label">HMAC & Secret Masker</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">
+    <span>📋 Active & Recent Agent Tasks</span>
+  </div>
+
+  <div id="tasksList" class="tasks-container">
+    <div class="empty-state">
+      <p>Listening for GitHub Issue Webhooks & QA Review Comments...</p>
+      <p style="font-size: 12px; margin-top: 6px;">Open an issue in your connected repository to see autonomous bug-fixing in real time.</p>
+    </div>
+  </div>
+
+  <script>
+    let currentMode = false; // false = Autonomous, true = Require Approval
+
+    async function loadStatus() {
+      try {
+        const res = await fetch('/api/tasks');
+        const data = await res.json();
+
+        // Update stats
+        document.getElementById('statTotal').innerText = data.stats.total;
+        document.getElementById('statPending').innerText = data.stats.pending;
+        document.getElementById('statResolved').innerText = data.stats.resolved;
+
+        // Update mode toggle
+        currentMode = data.require_approval;
+        document.getElementById('modeCheckbox').checked = currentMode;
+        document.getElementById('modeLabelText').innerText = currentMode 
+          ? "Human Review Mode (Approval Required)" 
+          : "Auto-PR Mode (Fully Autonomous)";
+
+        renderTasks(data.tasks);
+      } catch (err) {
+        console.error("Error fetching tasks:", err);
+      }
+    }
+
+    async function toggleApprovalMode(checked) {
+      try {
+        const res = await fetch('/api/settings/mode', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ require_approval: checked })
+        });
+        const d = await res.json();
+        currentMode = d.require_approval;
+        document.getElementById('modeLabelText').innerText = currentMode 
+          ? "Human Review Mode (Approval Required)" 
+          : "Auto-PR Mode (Fully Autonomous)";
+      } catch (err) {
+        console.error("Failed to update mode:", err);
+      }
+    }
+
+    function renderTasks(tasks) {
+      const container = document.getElementById('tasksList');
+      if (!tasks || tasks.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <p>Listening for GitHub Issue Webhooks & QA Review Comments...</p>
+            <p style="font-size: 12px; margin-top: 6px;">Open an issue in your connected repository to see autonomous bug-fixing in real time.</p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = tasks.map(t => {
+        let badgeClass = 'badge-active';
+        let badgeText = t.status.toUpperCase();
+        if (t.status === 'success') { badgeClass = 'badge-success'; badgeText = 'PR CREATED'; }
+        if (t.status === 'pending_approval') { badgeClass = 'badge-pending'; badgeText = 'NEEDS APPROVAL'; }
+        if (t.status === 'error') { badgeClass = 'badge-error'; badgeText = 'FAILED'; }
+
+        let diffHtml = '';
+        if (t.diffs && Object.keys(t.diffs).length > 0) {
+          diffHtml = Object.entries(t.diffs).map(([path, diff]) => {
+            const lines = diff.split('\n').map(l => {
+              if (l.startsWith('+')) return `<span class="diff-line-add">${escapeHtml(l)}</span>`;
+              if (l.startsWith('-')) return `<span class="diff-line-del">${escapeHtml(l)}</span>`;
+              if (l.startsWith('@@')) return `<span class="diff-line-info">${escapeHtml(l)}</span>`;
+              return `<span>${escapeHtml(l)}</span>`;
+            }).join('');
+            return `
+              <div class="diff-box">
+                <div style="color: var(--accent-cyan); font-weight: 600; margin-bottom: 6px;">📄 ${path}</div>
+                ${lines}
+              </div>
+            `;
+          }).join('');
+        }
+
+        let actionsHtml = '';
+        if (t.status === 'pending_approval') {
+          actionsHtml = `
+            <div class="btn-group">
+              <button class="btn btn-approve" onclick="approveTask('${t.task_id}')">✓ Approve & Push PR</button>
+              <button class="btn btn-reject" onclick="rejectTask('${t.task_id}')">✕ Reject Fix</button>
+            </div>
+          `;
+        } else if (t.pr_url) {
+          actionsHtml = `
+            <div class="btn-group">
+              <a class="btn btn-pr" href="${t.pr_url}" target="_blank">🔗 View Pull Request #${t.pr_number}</a>
+            </div>
+          `;
+        }
+
+        let stepsHtml = '';
+        if (t.step_history && t.step_history.length > 0) {
+          stepsHtml = `
+            <details class="steps-drawer">
+              <summary style="cursor: pointer; color: var(--text-muted);">View ${t.step_history.length} Autonomous Investigation Steps</summary>
+              <ul style="margin-top: 8px; padding-left: 18px; color: var(--text-muted);">
+                ${t.step_history.map(s => `<li><b>${s.tool}</b>: ${escapeHtml(s.summary)}</li>`).join('')}
+              </ul>
+            </details>
+          `;
+        }
+
+        return `
+          <div class="task-card">
+            <div class="task-header">
+              <div>
+                <div class="task-title">Issue #${t.issue_number}: ${escapeHtml(t.issue_title || '')}</div>
+                <div class="task-meta">${escapeHtml(t.summary || '')}</div>
+              </div>
+              <span class="task-badge ${badgeClass}">${badgeText}</span>
+            </div>
+            ${diffHtml}
+            ${stepsHtml}
+            ${actionsHtml}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function approveTask(taskId) {
+      try {
+        const res = await fetch(`/api/tasks/${taskId}/approve`, { method: 'POST' });
+        const data = await res.json();
+        alert("PR Created successfully!");
+        loadStatus();
+      } catch (err) {
+        alert("Error approving task: " + err);
+      }
+    }
+
+    async function rejectTask(taskId) {
+      if (confirm("Are you sure you want to reject this fix?")) {
+        try {
+          await fetch(`/api/tasks/${taskId}/reject`, { method: 'POST' });
+          loadStatus();
+        } catch (err) {
+          alert("Error rejecting task: " + err);
+        }
+      }
+    }
+
+    function escapeHtml(str) {
+      return (str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    // Auto refresh every 3 seconds
+    loadStatus();
+    setInterval(loadStatus, 3000);
+  </script>
+</body>
+</html>

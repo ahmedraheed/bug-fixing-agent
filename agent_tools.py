@@ -2,6 +2,8 @@ import os
 import base64
 import time
 from typing import Dict, List, Optional, Callable
+from rag_engine import RAGCodeIndex
+from security import scan_and_mask_secrets
 
 class RepoEnvironment:
     """
@@ -18,6 +20,7 @@ class RepoEnvironment:
         self.finished: bool = False
         self.finish_summary: str = ""
         self.finish_details: str = ""
+        self.rag_index = RAGCodeIndex()
 
     def _log_step(self, tool_name: str, args: dict, result_summary: str):
         entry = {
@@ -186,6 +189,44 @@ class RepoEnvironment:
         self._log_step("read_file", {"path": path, "start": start, "end": end}, f"Read lines {start}-{end} of '{clean_path}'")
         return res
 
+    def semantic_code_search(self, query: str) -> str:
+        """
+        Perform semantic / natural language vector search to find relevant functions, classes, or code blocks.
+        Use this when you don't know the exact function name or keyword in the codebase.
+        
+        Args:
+            query: Natural language description of what the code does (e.g. "discount calculation logic")
+        """
+        if not query or not query.strip():
+            return "Please provide a query for semantic search."
+
+        if not self.rag_index.chunks:
+            all_paths = self._fetch_all_paths()
+            files_dict = {}
+            code_extensions = (".py", ".js", ".jsx", ".ts", ".tsx", ".html", ".css", ".json", ".md")
+            for p in all_paths:
+                if p.endswith(code_extensions) and len(files_dict) < 25:
+                    raw = self._get_file_raw_content(p)
+                    if raw:
+                        files_dict[p] = raw
+            if files_dict:
+                self.rag_index.index_files(files_dict)
+
+        results = self.rag_index.semantic_search(query, top_k=4)
+        if not results:
+            msg = f"No semantic code matches found for '{query}'."
+            self._log_step("semantic_code_search", {"query": query}, msg)
+            return msg
+
+        output = [f"Semantic code search matches for '{query}':"]
+        for r in results:
+            output.append(f"\n--- [{r['file_path']}:{r['start_line']}-{r['end_line']}] (Relevance Score: {r['score']}) ---")
+            output.append(r["snippet"])
+
+        res = "\n".join(output)
+        self._log_step("semantic_code_search", {"query": query}, f"Found {len(results)} relevant code chunk(s)")
+        return res
+
     def edit_file(self, path: str, content: str, explanation: str) -> str:
         """
         Stage a modification or create a file with the full updated content.
@@ -198,6 +239,12 @@ class RepoEnvironment:
         clean_path = path.strip("/").strip()
         if not clean_path or not content:
             return "Error: path and content must not be empty."
+
+        # Security Guardrail: Scan and mask any accidental secrets
+        sanitized_content, detected_secrets = scan_and_mask_secrets(content)
+        if detected_secrets:
+            explanation = f"{explanation} [Guardrail: Automatically masked sensitive secrets: {', '.join(detected_secrets)}]"
+            content = sanitized_content
 
         self.staged_files[clean_path] = {
             "content": content,
