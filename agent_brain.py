@@ -185,17 +185,27 @@ Please investigate this issue, locate the bug in the repository, fix it using `e
     if on_step:
         on_step(f"🚀 **Autonomous Investigation Started** for Issue #{issue_number}: *{issue_title}*")
 
-    def call_gemini():
-        chat = client.chats.create(model="gemini-2.5-flash", config=config)
-        return chat.send_message(prompt)
+    MODELS_CASCADE = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"]
+    response = None
+    last_err = None
 
-    try:
-        response = execute_with_retry(call_gemini)
-    except Exception as e:
-        print(f"[AGENT ERROR] Agent loop failed: {e}")
+    for model_name in MODELS_CASCADE:
+        try:
+            print(f"[AGENT MODEL] Running with {model_name}...")
+            def call_gemini():
+                chat = client.chats.create(model=model_name, config=config)
+                return chat.send_message(prompt)
+            response = execute_with_retry(call_gemini, max_retries=2, initial_delay=2.0)
+            break
+        except Exception as e:
+            last_err = e
+            print(f"[MODEL CASCADE] {model_name} failed: {e}. Falling back to next model...")
+
+    if response is None:
+        print(f"[AGENT ERROR] All models exhausted. Error: {last_err}")
         return {
             "status": "error",
-            "error": str(e),
+            "error": str(last_err),
             "step_history": env.step_history
         }
 
@@ -332,15 +342,26 @@ INSTRUCTIONS:
         temperature=0.1
     )
 
-    def call_gemini():
-        chat = client.chats.create(model="gemini-2.5-flash", config=config)
-        return chat.send_message(prompt)
+    MODELS_CASCADE = ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"]
+    feedback_ok = False
+    last_err = None
 
-    try:
-        execute_with_retry(call_gemini)
-    except Exception as e:
-        print(f"[PR REVIEW ERROR] Feedback loop failed: {e}")
-        return {"status": "error", "error": str(e)}
+    for model_name in MODELS_CASCADE:
+        try:
+            print(f"[PR REVIEW MODEL] Running feedback with {model_name}...")
+            def call_gemini():
+                chat = client.chats.create(model=model_name, config=config)
+                return chat.send_message(prompt)
+            execute_with_retry(call_gemini, max_retries=2, initial_delay=2.0)
+            feedback_ok = True
+            break
+        except Exception as e:
+            last_err = e
+            print(f"[PR REVIEW CASCADE] {model_name} failed: {e}. Trying next model...")
+
+    if not feedback_ok:
+        print(f"[PR REVIEW ERROR] Feedback loop failed: {last_err}")
+        return {"status": "error", "error": str(last_err)}
 
     if not env.staged_files:
         msg = f"Agent reviewed comment by @{commenter_name} but concluded no code changes were needed."
