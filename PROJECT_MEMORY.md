@@ -42,12 +42,12 @@
    - `verify_github_signature`: Validates `X-Hub-Signature-256` HMAC-SHA256.
    - `scan_and_mask_secrets`: Scans for GitHub tokens, Google API keys, AWS keys, and passwords before staging/committing.
 
-5. **Mission Control Web Dashboard (`templates/dashboard.html`)**:
-   - Dark-mode responsive UI with live task feed.
-   - Side-by-side / Unified diff viewer with green additions and red deletions.
-   - Execution trace drawer showing agent thoughts and tool calls.
-   - Mode Toggle: `Auto-PR (Autonomous)` vs `Approval Required (Human-in-the-Loop)`.
-   - Action buttons: "Approve & Push PR" and "Reject Fix".
+5. **Voice-Activated Mission Control (`templates/dashboard.html` & `agent.py`)**:
+   - Glowing animated Neon Microphone button with pulsing audio visualizer waves.
+   - Real-time in-browser speech recognition supporting Urdu, Roman Urdu, and English.
+   - Gemini parses raw spoken voice instructions into formal software engineering issues.
+   - Creates GitHub Issue automatically with `[Voice Directive]` tag, analyzes repository, and opens Pull Request!
+   - Built-in Text-to-Speech (TTS) voice announcer that speaks when tasks finish.
 
 ## 4. Daily Startup Commands
 Terminal 1:
