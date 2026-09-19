@@ -8,6 +8,8 @@ from fastapi import FastAPI, Request, BackgroundTasks, HTTPException
 from fastapi.responses import HTMLResponse
 import uvicorn
 
+import json
+from google import genai
 from agent_brain import run_autonomous_agent, commit_and_create_pr, handle_pr_review_feedback
 from security import verify_github_signature
 
@@ -229,6 +231,112 @@ def reject_task_api(task_id: str):
         raise HTTPException(status_code=404, detail="Task not found")
     task["status"] = "rejected"
     return {"status": "rejected"}
+
+def parse_voice_command(speech_text: str) -> Dict[str, str]:
+    """
+    Parses spoken voice instructions (in Urdu, English, or Roman Urdu)
+    into a structured task title and detailed issue description.
+    """
+    api_key = os.getenv("GEMINI_API_KEY")
+    client = genai.Client(api_key=api_key)
+    prompt = f"""You are an expert AI Software Architect.
+A developer gave the following voice command or spoken instruction for a coding task. The voice command may be in Urdu, English, or Roman Urdu.
+
+User Voice Directive: "{speech_text}"
+
+Convert this voice command into a professional, clear GitHub Issue.
+Respond ONLY with a valid JSON object with these two keys:
+{{
+  "title": "Concise imperative title in English (e.g. Add square root calculation to calculator)",
+  "body": "Detailed task description and requirements in clear English markdown"
+}}
+"""
+    for model_name in ["gemini-3.6-flash", "gemini-3.5-flash-lite"]:
+        try:
+            res = client.models.generate_content(model=model_name, contents=prompt)
+            raw = res.text.strip()
+            if raw.startswith("```json"): raw = raw[7:]
+            if raw.startswith("```"): raw = raw[3:]
+            if raw.endswith("```"): raw = raw[:-3]
+            data = json.loads(raw.strip())
+            if "title" in data and "body" in data:
+                return data
+        except Exception:
+            continue
+
+    return {
+        "title": f"Voice Task: {speech_text[:50]}",
+        "body": f"### Voice Directive\n\n{speech_text}"
+    }
+
+@app.get("/api/repos")
+def get_user_repos():
+    default_repo = os.getenv("GITHUB_REPO", "ahmedraheed/ai-qa-agent-test")
+    try:
+        gh = get_github_client()
+        user = gh.get_user()
+        repos = [r.full_name for r in user.get_repos(sort="updated")[:15]]
+        if default_repo not in repos:
+            repos.insert(0, default_repo)
+        return {"repos": repos, "default": default_repo}
+    except Exception as e:
+        return {"repos": [default_repo], "default": default_repo}
+
+@app.post("/api/voice/command")
+async def voice_command_api(request: Request, background_tasks: BackgroundTasks):
+    data = await request.json()
+    speech_text = (data.get("speech_text") or "").strip()
+    repo_name = (data.get("repo_name") or os.getenv("GITHUB_REPO", "ahmedraheed/ai-qa-agent-test")).strip()
+
+    if not speech_text:
+        raise HTTPException(status_code=400, detail="Voice speech text cannot be empty")
+
+    parsed = parse_voice_command(speech_text)
+    task_id = str(uuid.uuid4())[:8]
+
+    # Create real GitHub Issue on the target repository
+    issue_number = int(time.time()) % 10000
+    try:
+        gh = get_github_client()
+        repo = gh.get_repo(repo_name)
+        issue_body = f"{parsed['body']}\n\n---\n*🎙️ Created via Voice Command Directive: \"{speech_text}\"*"
+        issue = repo.create_issue(
+            title=f"[Voice Directive] {parsed['title']}",
+            body=issue_body
+        )
+        issue_number = issue.number
+    except Exception as e:
+        print(f"[ERROR] Failed to create GitHub issue for voice command: {e}")
+
+    TASKS[task_id] = {
+        "task_id": task_id,
+        "created_at": time.time(),
+        "repo_name": repo_name,
+        "issue_number": issue_number,
+        "issue_title": parsed["title"],
+        "status": "queued",
+        "summary": f"Voice Directive: {speech_text[:60]}",
+        "diffs": {},
+        "source": "voice",
+        "voice_prompt": speech_text
+    }
+
+    background_tasks.add_task(
+        process_issue_task,
+        task_id,
+        repo_name,
+        issue_number,
+        parsed["title"],
+        parsed["body"]
+    )
+
+    return {
+        "status": "queued",
+        "task_id": task_id,
+        "issue_number": issue_number,
+        "title": parsed["title"],
+        "repo_name": repo_name
+    }
 
 @app.post("/webhook")
 async def handle_github_webhook(request: Request, background_tasks: BackgroundTasks):
