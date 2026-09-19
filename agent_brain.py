@@ -7,27 +7,38 @@ from google.genai import types
 from google.genai.errors import ClientError
 from agent_tools import RepoEnvironment
 
-def execute_with_retry(fn, max_retries: int = 4, initial_delay: float = 4.0):
+import re
+
+def execute_with_retry(fn, max_retries: int = 4, initial_delay: float = 8.0):
     """
-    Executes a Gemini call with exponential backoff on 429 rate limit or transient network errors.
+    Executes a Gemini call with intelligent retry and backoff on 429 rate limit.
     """
     delay = initial_delay
     for attempt in range(1, max_retries + 1):
         try:
             return fn()
         except ClientError as e:
-            if "429" in str(e) or "RESOURCE_EXHAUSTED" in str(e):
+            err_str = str(e)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str:
                 if attempt == max_retries:
                     raise
-                print(f"[RATE LIMIT] Gemini 429 encountered. Retrying in {delay:.1f}s (Attempt {attempt}/{max_retries})...")
+                # Parse exact retryDelay from API if provided
+                match = re.search(r"retry in (\d+(?:\.\d+)?)s", err_str)
+                if match:
+                    delay = float(match.group(1)) + 2.0
+                elif "retryDelay" in err_str:
+                    match_delay = re.search(r"'retryDelay':\s*'(\d+)s'", err_str)
+                    if match_delay:
+                        delay = float(match_delay.group(1)) + 2.0
+                print(f"[RATE LIMIT] Gemini 429 encountered. Waiting {delay:.1f}s before retry (Attempt {attempt}/{max_retries})...")
                 time.sleep(delay)
-                delay *= 2
+                delay = max(delay * 1.5, 12.0)
             else:
                 raise
         except Exception as e:
             if attempt == max_retries:
                 raise
-            print(f"[RETRY] Error encountered: {e}. Retrying in {delay:.1f}s...")
+            print(f"[RETRY] Transient error: {e}. Retrying in {delay:.1f}s...")
             time.sleep(delay)
             delay *= 1.5
 

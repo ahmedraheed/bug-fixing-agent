@@ -35,6 +35,8 @@ class RepoEnvironment:
                 self.on_step(f"🔧 **Tool Used:** `{tool_name}` -> {result_summary}")
             except Exception as e:
                 print(f"Warning in on_step callback: {e}")
+        # Gentle pacing to avoid bursting free-tier rate limits
+        time.sleep(2.0)
 
     def _fetch_all_paths(self) -> List[str]:
         if self.cached_file_tree:

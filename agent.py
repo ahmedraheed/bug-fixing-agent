@@ -360,6 +360,12 @@ async def handle_github_webhook(request: Request, background_tasks: BackgroundTa
         issue_title = issue_data.get("title")
         issue_body = issue_data.get("body")
 
+        # Deduplication: prevent duplicate run if Voice Command already queued this issue
+        for t in TASKS.values():
+            if t.get("issue_number") == issue_number and t.get("repo_name") == repo_name and t.get("status") in ("queued", "investigating", "pending_approval", "success"):
+                print(f"[DEDUP] Issue #{issue_number} already active in Task {t.get('task_id')}. Ignoring duplicate webhook.")
+                return {"status": "already_active", "issue": issue_number, "task_id": t.get("task_id")}
+
         task_id = str(uuid.uuid4())[:8]
         TASKS[task_id] = {
             "task_id": task_id,
