@@ -29,6 +29,17 @@ app = FastAPI(
 REQUIRE_APPROVAL: bool = False
 TASKS: Dict[str, Dict[str, Any]] = {}
 
+@app.on_event("startup")
+async def startup_event():
+    discord_token = os.getenv("DISCORD_BOT_TOKEN")
+    if discord_token:
+        print("[STARTUP] Launching Discord Bot background worker...")
+        import asyncio
+        from discord_bot import start_discord_bot
+        asyncio.create_task(start_discord_bot(discord_token))
+    else:
+        print("[STARTUP] DISCORD_BOT_TOKEN not set, skipping Discord bot.")
+
 def get_github_client():
     token = os.getenv("GITHUB_TOKEN")
     if not token:
