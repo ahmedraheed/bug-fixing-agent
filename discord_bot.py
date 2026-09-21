@@ -169,6 +169,18 @@ async def fix_cmd(ctx, *, prompt: str):
         )
         await ctx.send(embed=res_embed)
 
+    elif status == "no_changes":
+        note = result_task.get("message") or "Codebase is already up to date or feature already exists."
+        res_embed = discord.Embed(
+            title="ℹ️ Codebase Up-To-Date (No Changes Needed)",
+            description=f"Hey {ctx.author.mention}! Agent ne repository inspect ki aur dekha ke requested function ya logic already exist karti hai:\n\n> *\"{note}\"*",
+            color=0x06b6d4
+        )
+        res_embed.add_field(name="Dashboard", value="[Mission Control](https://web-production-9d849.up.railway.app/dashboard)", inline=False)
+        await ctx.send(embed=res_embed)
+        if thread:
+            await thread.send(f"ℹ️ **No Changes Needed:** Feature already present in repo.")
+
     else:
         err = result_task.get("error", "Failed to fix issue")
         res_embed = discord.Embed(

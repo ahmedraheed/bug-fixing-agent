@@ -175,6 +175,7 @@ WORKFLOW:
 2. READ: Use `read_file` to examine the exact code and context where the bug originates.
 3. FIX: Use `edit_file` to stage the complete updated code with a clear explanation. You can edit multiple files if the bug spans across files.
 4. COMPLETE: When all necessary fixes are staged, you MUST call `finish_task` with a concise summary and technical explanation.
+5. ACTION-ORIENTED: When asked to add, create, or modify a function/feature, always implement the requested code using `edit_file`. Even if a similar function exists (e.g. `sqrt` vs `square_root`), implement the requested function or alias so the user's requirement is fulfilled.
 
 Always be thorough and verify your logic before finishing."""
 
